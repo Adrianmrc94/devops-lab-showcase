@@ -1,0 +1,75 @@
+pipeline {
+    agent {
+        docker {
+            image 'maven:3.9.9-eclipse-temurin-17'
+            args '-v /tmp/maven-build:/tmp/maven-build -w /tmp/maven-build --network devops-net'
+            reuseNode true
+        }
+    }
+    
+    environment {
+        MAVEN_OPTS = '-Dmaven.repo.local=/tmp/maven-build/.m2/repository'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                echo '📥 Cloning repository...'
+                checkout scm
+                sh 'ls -la'
+            }
+        }
+
+        stage('Compile') {
+            steps {
+                echo '🔧 Compiling Maven project...'
+                sh 'mvn compile -B -DskipTests'
+                echo '✅ Compilation completed successfully'
+            }
+        }
+
+        stage('Test') {
+            steps {
+                echo '🧪 Running tests...'
+                sh 'mvn test -B'
+                echo '✅ Tests completed successfully'
+            }
+        }
+
+        stage('Package') {
+            steps {
+                echo '📦 Packaging application...'
+                sh 'mvn package -B -DskipTests'
+                echo '✅ Packaging completed successfully'
+                
+                sh '''
+                    echo "📋 Listing target directory:"
+                    ls -la target/
+                    echo "🔍 Looking for JAR files:"
+                    find target/ -name "*.jar" -type f
+                '''
+            }
+        }
+
+        stage('Archive Artifacts') {
+            steps {
+                echo '📁 Archiving artifacts...'
+                archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
+                echo '✅ Artifacts archived successfully'
+            }
+        }
+    }
+
+    post {
+        always {
+            echo '🧹 Cleaning up workspace...'
+            cleanWs()
+        }
+        success {
+            echo '🎉 Pipeline Maven PetClinic completed successfully!'
+        }
+        failure {
+            echo '❌ Pipeline failed. Check logs for details.'
+        }
+    }
+}

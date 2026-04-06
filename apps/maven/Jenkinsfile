@@ -1,0 +1,135 @@
+@Library('jenkins-libs') _
+
+pipeline {
+    agent {
+        docker {
+            image 'maven:3.9.9-eclipse-temurin-17'
+            args '-v /var/jenkins_home/workspace/${JOB_NAME}:/app:rw -w /app --user root --network devops-net -v /var/run/docker.sock:/var/run/docker.sock'
+            reuseNode true
+        }
+    }
+    
+    environment {
+        GIT_USER = 'Jenkins CI'
+        GIT_EMAIL = 'jenkins@petclinic.local'
+        DOCKER_REGISTRY = 'localhost:5000'
+        IMAGE_NAME = 'petclinic-maven'
+        IMAGE_TAG = "${BUILD_NUMBER}"
+        FULL_IMAGE_NAME = "${DOCKER_REGISTRY}/${IMAGE_NAME}"
+    }
+
+    stages {
+        stage('📋 Build Info') {
+            steps {
+                script {
+                    commonSteps.displayBuildInfo()
+                }
+            }
+        }
+        
+        stage('🔄 Checkout') {
+            steps {
+                script {
+                    commonSteps.setupGitCredentials()
+                }
+            }
+        }
+
+        stage('🔧 Setup Environment') {
+            steps {
+                script {
+                    commonSteps.setupMavenEnvironment()
+                }
+            }
+        }
+
+        stage('📦 Compile') {
+            steps {
+                script {
+                    npmSteps.compileMavenProject()
+                }
+            }
+        }
+
+        stage('🧪 Test') {
+            steps {
+                script {
+                    npmSteps.runMavenTests()
+                }
+            }
+            post {
+                always {
+                    junit testResults: 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('🏗️ Package') {
+            steps {
+                script {
+                    npmSteps.packageMavenProject()
+                }
+            }
+        }
+
+        stage('📁 Archive Artifacts') {
+            steps {
+                script {
+                    commonSteps.archiveCommonArtifacts('target/*.jar')
+                }
+            }
+        }
+
+        stage('🐳 Docker Build') {
+            steps {
+                script {
+                    commonSteps.buildDockerImage(env.FULL_IMAGE_NAME, env.IMAGE_TAG)
+                }
+            }
+        }
+
+        stage('📤 Docker Push') {
+            steps {
+                script {
+                    commonSteps.pushDockerImage(env.FULL_IMAGE_NAME, env.IMAGE_TAG, env.DOCKER_REGISTRY)
+                }
+            }
+        }
+
+        stage('✅ Verify Image') {
+            steps {
+                script {
+                    commonSteps.verifyImageInRegistry(env.IMAGE_NAME)
+                }
+            }
+        }
+
+        stage('🚀 Deploy to Kubernetes') {
+            steps {
+                script {
+                    commonSteps.deployToKubernetes('petclinic-maven', 'k8s-deployment-maven.yaml')
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            script {
+                commonSteps.cleanWorkspace()
+            }
+        }
+        success {
+            script {
+                commonSteps.sendNotification('SUCCESS', env.JOB_NAME)
+                commonSteps.successMessage('Maven PetClinic')
+            }
+        }
+        failure {
+            script {
+                commonSteps.sendNotification('FAILURE', env.JOB_NAME)
+                commonSteps.failureMessage('Maven PetClinic')
+            }
+        }
+    }
+}

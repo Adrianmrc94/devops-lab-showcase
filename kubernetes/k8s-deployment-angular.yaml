@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: petclinic-angular
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: petclinic-angular
+  template:
+    metadata:
+      labels:
+        app: petclinic-angular
+    spec:
+      containers:
+      - name: angular
+        image: host.docker.internal:5000/petclinic-angular:latest
+        ports:
+        - containerPort: 80
+        imagePullPolicy: Always
+      imagePullSecrets:
+      - name: registry-secret
+      restartPolicy: Always
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: petclinic-angular-service
+  namespace: default
+spec:
+  selector:
+    app: petclinic-angular
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80
+  type: ClusterIP

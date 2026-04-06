@@ -1,0 +1,145 @@
+@Library('jenkins-libs') _
+
+pipeline {
+    agent {
+        docker {
+            image 'node:22-bullseye'
+            args '-v /var/jenkins_home/workspace/${JOB_NAME}:/app:rw -w /app --user root --network minikube -v /var/run/docker.sock:/var/run/docker.sock'
+            reuseNode true
+        }
+    }
+    
+    environment {
+        GIT_USER = 'Jenkins CI'
+        GIT_EMAIL = 'jenkins@petclinic.local'
+        NPM_CONFIG_CACHE = './.npm'
+        DISPLAY = ':99'
+        CHROME_BIN = '/usr/bin/google-chrome'
+        DOCKER_REGISTRY = 'localhost:5000'
+        IMAGE_NAME = 'petclinic-angular'
+        IMAGE_TAG = "${BUILD_NUMBER}"
+        FULL_IMAGE_NAME = "${DOCKER_REGISTRY}/${IMAGE_NAME}"
+        HELM_DOCKER_REGISTRY = 'host.docker.internal:5000'
+    }
+    
+    stages {
+        stage('📋 Build Info') {
+            steps {
+                script {
+                    commonSteps.displayBuildInfo()
+                }
+            }
+        }
+        
+        stage('🔄 Checkout') {
+            steps {
+                script {
+                    commonSteps.setupGitCredentials()
+                }
+            }
+        }
+        
+        stage('🔧 Setup Environment') {
+            steps {
+                script {
+                    commonSteps.setupNodeEnvironment()
+                    commonSteps.installChromeForTesting()
+		    env.NPM_CONFIG_CACHE = './.npm'
+                    npmSteps.installAngularCLI()
+                }
+            }
+        }
+        
+        stage('📦 Install Dependencies') {
+            steps {
+                script {
+                    npmSteps.installDependencies()
+                }
+            }
+        }
+        
+        stage('🏗️ Build') {
+            steps {
+                script {
+                    npmSteps.buildAngularApp()
+                }
+            }
+        }
+        
+        stage('🧪 Test') {
+            steps {
+                script {
+                    commonSteps.startVirtualDisplay()
+                    npmSteps.runAngularTests()
+                }
+            }
+            post {
+                always {
+                    script {
+                        commonSteps.stopVirtualDisplay()
+                    }
+                }
+            }
+        }
+        
+        stage('📁 Archive Artifacts') {
+            steps {
+                script {
+                    commonSteps.archiveCommonArtifacts('dist/**/*')
+                }
+            }
+        }
+        
+        stage('🐳 Docker Build') {
+            steps {
+                script {
+                    commonSteps.buildDockerImage(env.FULL_IMAGE_NAME, env.IMAGE_TAG)
+                }
+            }
+        }
+        
+        stage('📤 Docker Push') {
+            steps {
+                script {
+                    commonSteps.pushDockerImage(env.FULL_IMAGE_NAME, env.IMAGE_TAG, env.DOCKER_REGISTRY)
+                }
+            }
+        }
+        
+        stage('✅ Verify Image') {
+            steps {
+                script {
+                    commonSteps.verifyImageInRegistry(env.IMAGE_NAME)
+                }
+            }
+        }
+        
+	stage('🚀 Deploy to Kubernetes') {
+	    steps {
+	        script {
+	            commonSteps.deployWithHelm('spring-petclinic-angular', 'helm/values.yaml', 'chart/', "${HELM_DOCKER_REGISTRY}/petclinic-angular", "${BUILD_NUMBER}")
+	        }
+	    }
+	}
+    }
+    
+    post {
+        always {
+            script {
+                commonSteps.cleanWorkspace()
+            }
+        }
+        success {
+            script {
+                commonSteps.sendNotification('SUCCESS', env.JOB_NAME)
+                commonSteps.successMessage('petclinic-angular-ci')
+            }
+        }
+        failure {
+            script {
+                commonSteps.sendNotification('FAILURE', env.JOB_NAME)
+                commonSteps.failureMessage('petclinic-angular-ci')
+            }
+        }
+    }
+}	

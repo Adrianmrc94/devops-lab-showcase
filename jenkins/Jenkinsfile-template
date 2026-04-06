@@ -1,0 +1,165 @@
+pipeline {
+    agent {
+        docker {
+            // Cambiar imagen según tecnología:
+            // Maven: maven:3.9.9-eclipse-temurin-17
+            // Node.js: node:18-bullseye
+            // Python: python:3.11-slim
+            image 'maven:3.9.9-eclipse-temurin-17'  
+            args '--net devops-net -v /var/run/docker.sock:/var/run/docker.sock'
+        }
+    }
+    
+    environment {
+        // Configuración común
+        GIT_USER = 'Jenkins CI'
+        GIT_EMAIL = 'jenkins@petclinic.local'
+        
+        // Variables específicas por tecnología
+        // Maven:
+        MAVEN_OPTS = '-Dmaven.repo.local=/tmp/maven-build/.m2/repository'
+        
+        // Node.js:
+        // NPM_CONFIG_CACHE = './.npm'
+        // DISPLAY = ':99'
+        
+        // Python:
+        // PYTHONPATH = '.'
+        // PIP_CACHE_DIR = '/tmp/pip-cache'
+    }
+    
+    stages {
+        stage('📋 Build Info') {
+            steps {
+                script {
+                    // Usar shared library
+                    @Library('jenkinspipelines') _
+                    commonSteps.displayBuildInfo()
+                    commonSteps.validateDockerNetwork()
+                }
+            }
+        }
+        
+        stage('🔄 Checkout') {
+            steps {
+                echo '📥 Cloning repository...'
+                checkout scm
+                script {
+                    commonSteps.setupGitCredentials()
+                }
+            }
+        }
+        
+        stage('🔧 Setup Environment') {
+            steps {
+                script {
+                    // Configurar según tecnología
+                    commonSteps.setupMavenEnvironment()  // Para Maven
+                    // commonSteps.setupNodeEnvironment()  // Para Node.js
+                    // commonSteps.installChromeForTesting()  // Para Angular
+                }
+            }
+        }
+        
+        stage('📦 Dependencies') {
+            steps {
+                echo '📦 Installing dependencies...'
+                // Cambiar según tecnología:
+                
+                // Maven:
+                sh 'mvn clean compile -B'
+                
+                // Node.js:
+                // sh 'npm ci'
+                
+                // Python:
+                // sh 'pip install -r requirements.txt'
+            }
+        }
+        
+        stage('🧪 Tests') {
+            steps {
+                echo '🧪 Running tests...'
+                script {
+                    // Para Angular, configurar display virtual
+                    // commonSteps.startVirtualDisplay()
+                }
+                
+                // Cambiar según tecnología:
+                
+                // Maven:
+                sh 'mvn test -B'
+                
+                // Node.js/Angular:
+                // sh 'npm test -- --watch=false --browsers=ChromeHeadless'
+                
+                // Python:
+                // sh 'python -m pytest tests/ -v --junit-xml=test-results.xml'
+            }
+            post {
+                always {
+                    // Publicar resultados de tests
+                    // junit 'target/surefire-reports/*.xml'  // Maven
+                    // junit 'test-results.xml'  // Python
+                    
+                    script {
+                        // commonSteps.stopVirtualDisplay()  // Para Angular
+                    }
+                }
+            }
+        }
+        
+        stage('🏗️ Build/Package') {
+            steps {
+                echo '🏗️ Building application...'
+                
+                // Cambiar según tecnología:
+                
+                // Maven:
+                sh 'mvn package -DskipTests -B'
+                
+                // Node.js/Angular:
+                // sh 'npm run build --prod'
+                
+                // Python:
+                // sh 'python setup.py bdist_wheel'
+            }
+        }
+        
+        stage('📁 Archive Artifacts') {
+            steps {
+                script {
+                    // Cambiar según tecnología:
+                    
+                    // Maven:
+                    commonSteps.archiveCommonArtifacts('target/*.jar')
+                    
+                    // Node.js/Angular:
+                    // commonSteps.archiveCommonArtifacts('dist/**/*')
+                    
+                    // Python:
+                    // commonSteps.archiveCommonArtifacts('dist/*.whl')
+                }
+            }
+        }
+    }
+    
+    post {
+        always {
+            echo '🧹 Cleaning up...'
+            script {
+                commonSteps.cleanWorkspace()
+            }
+        }
+        success {
+            script {
+                commonSteps.sendNotification('SUCCESS', env.JOB_NAME)
+            }
+        }
+        failure {
+            script {
+                commonSteps.sendNotification('FAILURE', env.JOB_NAME)
+            }
+        }
+    }
+}

@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: petclinic-maven
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: petclinic-maven
+  template:
+    metadata:
+      labels:
+        app: petclinic-maven
+    spec:
+      containers:
+      - name: petclinic-maven
+        image: host.docker.internal:5000/petclinic-maven:latest
+        ports:
+        - containerPort: 9966
+        env:
+        - name: SPRING_PROFILES_ACTIVE
+          value: "h2,spring-data-jpa"
+        - name: JAVA_OPTS
+          value: "-Xms256m -Xmx512m"
+      imagePullSecrets:
+      - name: registry-secret
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: petclinic-maven-service
+  namespace: default
+spec:
+  selector:
+    app: petclinic-maven
+  ports:
+  - port: 9966
+    targetPort: 9966
+  type: ClusterIP

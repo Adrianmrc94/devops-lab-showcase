@@ -1,0 +1,106 @@
+pipeline {
+    agent {
+        docker {
+            image 'node:18-bullseye'
+            args '-v /var/jenkins_home/workspace/${JOB_NAME}:/app:rw -w /app --user root --network devops-net'
+            reuseNode true
+        }
+    }
+
+    stages {
+        stage('Setup Chrome & Angular CLI') {
+            steps {
+                echo '🔧 Installing Chrome and Angular CLI...'
+                sh '''
+                    # Actualizar sistema
+                    apt-get update
+                    
+                    # Instalar dependencias necesarias
+                    apt-get install -y wget gnupg2 software-properties-common xvfb
+                    
+                    # Agregar repositorio de Google Chrome
+                    wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | apt-key add -
+                    echo "deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list
+                    
+                    # Instalar Chrome
+                    apt-get update
+                    apt-get install -y google-chrome-stable
+                    
+                    # Verificar instalación
+                    google-chrome --version
+                    
+                    # Instalar Angular CLI globalmente
+                    npm install -g @angular/cli
+                '''
+                echo '✅ Chrome and Angular CLI installed'
+            }
+        }
+
+        stage('Install dependencies') {
+            steps {
+                echo '📦 Installing Node.js dependencies...'
+                sh '''
+                    # Limpiar workspace
+                    rm -rf dist node_modules/.cache .angular || true
+                    
+                    # Install dependencies
+                    mkdir -p .npm
+                    NPM_CONFIG_CACHE=./.npm npm ci
+                '''
+                echo '✅ Dependencies installed successfully'
+            }
+        }
+
+        stage('Build') {
+            steps {
+                echo '🔧 Building Angular application...'
+                sh 'npm run build -- --configuration production'
+                echo '✅ Build completed successfully'
+            }
+        }
+
+        stage('Test') {
+            steps {
+                echo '🧪 Running Angular tests...'
+                sh '''
+                    # Configurar Chrome
+                    export CHROME_BIN=/usr/bin/google-chrome
+                    export DISPLAY=:99
+                    
+                    echo "🚀 Using Chrome: $CHROME_BIN"
+                    $CHROME_BIN --version
+                    
+                    # Iniciar display virtual
+                    Xvfb :99 -ac -screen 0 1024x768x8 &
+                    XVFB_PID=$!
+                    
+                    # Esperar que Xvfb esté listo
+                    sleep 3
+                    
+                    # Ejecutar tests
+                    npm run test -- --no-watch --no-progress --browsers=ChromeHeadless || TEST_RESULT=$?
+                    
+                    # Limpiar Xvfb
+                    kill $XVFB_PID || true
+                    
+                    # Salir con resultado de tests
+                    exit ${TEST_RESULT:-0}
+                '''
+                echo '✅ Tests completed successfully'
+            }
+        }
+    }
+
+    post {
+        always {
+            echo '🧹 Cleaning up...'
+            sh 'rm -rf .npm node_modules/.cache || true'
+        }
+        success {
+            echo '🎉 Pipeline Angular CI completed successfully!'
+        }
+        failure {
+            echo '❌ Pipeline failed. Check logs for details.'
+        }
+    }
+}
